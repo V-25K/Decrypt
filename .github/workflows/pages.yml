@@ -1,0 +1,118 @@
+name: Publish legal pages
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - TERMS_AND_CONDITIONS.md
+      - PRIVACY_POLICY.md
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Generate site from canonical legal Markdown
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p site/_layouts site/terms site/privacy
+
+          cat > site/_config.yml <<'YAML'
+          title: Decrypt Legal
+          url: https://v-25k.github.io
+          baseurl: /Decrypt
+          markdown: kramdown
+          exclude:
+            - README.md
+          YAML
+
+          cat > site/_layouts/legal.html <<'HTML'
+          <!doctype html>
+          <html lang="en">
+            <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1">
+              <meta name="color-scheme" content="light dark">
+              <title>{{ page.title }} | Decrypt</title>
+              <style>
+                :root { color-scheme: light dark; font: 16px/1.65 system-ui, sans-serif; }
+                body { margin: 0; }
+                main, nav { width: min(46rem, calc(100% - 2rem)); margin-inline: auto; }
+                nav { padding-block: 1rem; border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+                nav a { margin-right: 1rem; }
+                main { padding-block: 1rem 4rem; }
+                h1, h2 { line-height: 1.2; }
+                a { color: #6d5dfc; }
+              </style>
+            </head>
+            <body>
+              <nav aria-label="Legal pages">
+                <a href="{{ '/terms/' | relative_url }}">Terms</a>
+                <a href="{{ '/privacy/' | relative_url }}">Privacy</a>
+              </nav>
+              <main>{{ content }}</main>
+            </body>
+          </html>
+          HTML
+
+          {
+            printf '%s\n' '---' 'layout: legal' 'title: Terms and Conditions' 'permalink: /terms/' '---' ''
+            cat TERMS_AND_CONDITIONS.md
+          } > site/terms/index.md
+
+          {
+            printf '%s\n' '---' 'layout: legal' 'title: Privacy Policy' 'permalink: /privacy/' '---' ''
+            cat PRIVACY_POLICY.md
+          } > site/privacy/index.md
+
+          cat > site/index.md <<'MARKDOWN'
+          ---
+          layout: legal
+          title: Legal
+          permalink: /
+          ---
+
+          # Decrypt Legal
+
+          - [Terms and Conditions]({{ '/terms/' | relative_url }})
+          - [Privacy Policy]({{ '/privacy/' | relative_url }})
+          MARKDOWN
+
+      - name: Build Pages site
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./site
+          destination: ./_site
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
